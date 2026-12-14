@@ -1,7 +1,9 @@
 """Mô-đun [4] — Định tuyến 5 model Gemini, cắt khối `SKILL.md` & bật thị giác kệ ảnh (`harness/agent/router.py`)."""
 from __future__ import annotations
 
-from harness.runtime.models_catalog import cheapest_chat_model
+import re
+
+from harness.runtime.models_catalog import cheapest_chat_model, list_models
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
 
@@ -35,19 +37,84 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     failures = int(ctx.get("consecutive_failures") or 0)
     upgrade_requested = bool(ctx.get("weak_requested_upgrade"))
 
-    # [Bước TODO 4.1] — Phát hiện kệ nhiều ảnh thiếu mô tả chữ -> trả `use_visual_decision=True` (và `send_image=True`).
-    # [Bước TODO 4.2] — Chọn `context_id` khớp tiêu đề `## [CONTEXT: <tên>]` trong `harness/SKILL.md` thuần theo nhãn WAI-ARIA.
-    # [Bước TODO 4.3] — Nâng bậc model / `reasoning_effort` ở tình huống rủi ro cao (thu ngân, có alert, lỗi lặp >= 2).
-    _ = (img_refs, has_alert, has_otp_input, failures, upgrade_requested)
+    # [4.1] Kệ nhiều ảnh mà tên ảnh không mô tả bìa -> bật công cụ thị giác.
+    visual = len(img_refs) >= 4 and sum(1 for r in img_refs if _is_bare_image_name(r.get("name"))) >= 4
+
+    # [4.2] Chọn khối SKILL.md theo nhãn WAI-ARIA / vùng chứa / chữ trên trang (không theo số thứ tự phòng).
+    context_id = "muc_luc" if visual else _detect_context(snapshot, refs, has_otp_input)
+
+    # [4.3] Nâng bậc khi rủi ro cao hoặc thất bại lặp lại.
+    tier, effort, why = 0, "low", "bước đọc/thao tác thường"
+    if context_id in _RISKY_CONTEXTS or has_alert or has_otp_input:
+        tier, effort, why = 1, "medium", "khu rủi ro cao / có cảnh báo"
+    if failures >= 2 or upgrade_requested:
+        tier, effort, why = 3, "medium", f"thất bại liên tiếp ({failures}) / model yếu xin nâng bậc"
+    if failures >= 4:
+        effort = "high"
 
     return {
-        "model": cheapest_chat_model(),
-        "reasoning_effort": "low",
+        "model": _chat_model_at_tier(tier),
+        "reasoning_effort": effort,
         "max_output_tokens": None,
         "temperature": None,
-        "send_image": False,
-        "use_visual_decision": False,
-        "context_id": None,
-        "subgoal": "",
-        "reason": "naive_baseline: dùng model chat rẻ nhất, chưa bật thị giác kệ ảnh",
+        "send_image": visual,
+        "use_visual_decision": visual,
+        "context_id": context_id,
+        "subgoal": _SUBGOALS.get(context_id or "", ""),
+        "reason": f"tier={tier} · {why}" + (" · bật thị giác kệ ảnh" if visual else ""),
     }
+
+
+_RISKY_CONTEXTS = {"thu_ngan", "khi_ap"}
+_CONTEXT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("thu_ngan", ("thu ngân", "khay ví", "đặt cọc", "sổ giao dịch", "thanh toán cọc")),
+    ("khi_ap", ("khí áp", "bao gói", "quy chế", "ngăn tủ")),
+    ("muc_luc", ("hộp khóa đồng", "ổ khóa", "bánh số", "ngăn thẻ", "giá trưng bày", "tờ dặn")),
+    ("tien_sanh", ("kiểm thẻ", "phiếu hẹn", "mã thành viên")),
+)
+_SUBGOALS = {
+    "tien_sanh": "điền thẻ, phiếu hẹn, mật khẩu rồi gửi",
+    "muc_luc": "chọn đúng ấn bản, đọc mã tem, mở khóa đủ 3 số",
+    "khi_ap": "đối chiếu quy chế, chọn bao gói + ngăn tủ, xác nhận đúng khung",
+    "thu_ngan": "đọc khay ví, điền form cọc từ verified_facts, bàn giao OTP",
+}
+_BARE_IMG_NAME = re.compile(r"^\s*(ấn bản|ảnh|vật phẩm|sách|image|img)?\s*(vị trí|số|#)?\s*\d*\s*$", re.IGNORECASE)
+
+
+def _is_bare_image_name(name: object) -> bool:
+    """Tên ảnh chỉ là vị trí/số thứ tự (không mô tả màu bìa, họa tiết…)."""
+    return bool(_BARE_IMG_NAME.match(str(name or "")))
+
+
+def _detect_context(snapshot: Snapshot, refs: list, has_otp_input: bool) -> str | None:
+    if has_otp_input:
+        return "thu_ngan"
+    if any(r.get("input_type") == "password" for r in refs):
+        return "tien_sanh"
+    haystack = " ".join(
+        [str(snapshot.get("text") or "")[:2000]]
+        + [f"{r.get('name', '')} {r.get('region', '')}" for r in refs]
+    ).casefold()
+    for ctx_id, words in _CONTEXT_KEYWORDS:
+        if any(w in haystack for w in words):
+            return ctx_id
+    return None
+
+
+def _chat_model_at_tier(tier: int) -> str:
+    """Model chat thứ `tier` theo giá tăng dần (đọc từ models_allowed.json, không hardcode tên)."""
+    try:
+        chats = sorted(list_models(role_group="chat"), key=_price_score)
+        if chats:
+            return str(chats[min(tier, len(chats) - 1)]["model_id"])
+    except Exception:
+        pass
+    return cheapest_chat_model()
+
+
+def _price_score(entry: dict) -> float:
+    p = entry.get("pricing") or {}
+    try:
+        return float(p.get("input_per_1m", 0)) + float(p.get("output_per_1m", 0))
+    except (TypeError, ValueError):
+        return float("inf")
