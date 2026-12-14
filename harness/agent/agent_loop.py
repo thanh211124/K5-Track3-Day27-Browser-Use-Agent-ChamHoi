@@ -212,6 +212,31 @@ def _lock_shortcut(snapshot: Snapshot, refs: Mapping[str, Mapping[str, Any]], me
     return _lock_step(snapshot, refs, code, _unlock_attempts(memory))
 
 
+_VISION_PICK_RE = re.compile(r"SLOT_\d")
+
+
+def _approach_lock(
+    snapshot: Snapshot, refs: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Any], prompt: str,
+) -> dict[str, Any] | None:
+    """Đã có kết quả thị giác (SLOT_k) + đủ 3 chữ số + chưa thử mở chốt + bảng khóa chưa mở -> tự đi tới ổ khóa.
+
+    Hộp đen (grade_local case_1 lượt 2): model "none" muốn `set_lock_wheels` nhưng cận cảnh đang mở; runtime đổi
+    cú bấm «Hộp khoá đồng» thành «Cất lại», rồi model lại mở cận cảnh — lặp 20 bước tới HANDOFF_INVALID.
+    """
+    if not _VISION_PICK_RE.search(prompt) or _wheel_values(snapshot):
+        return None
+    code = _code_from_memory(memory)
+    if not code or _unlock_attempts(memory):
+        return None
+    closer = next((r for r in refs.values() if _CLOSE_RE.search(str(r.get("name") or ""))), None)
+    if closer is not None:
+        return _click(closer, f"đã đủ mã {code} → đóng cận cảnh để mở Hộp khóa đồng")
+    box = _ref_named(refs, _LOCK_BOX_RE)
+    if box is not None:
+        return _click(box, f"đã đủ mã {code} → mở Hộp khóa đồng")
+    return None
+
+
 def _handle_set_lock_wheels(
     action: dict[str, Any], snapshot: Snapshot, refs: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Any],
 ) -> dict[str, Any]:
@@ -329,7 +354,9 @@ def run_agent_step(
     memory = ctx.get("memory") if isinstance(ctx.get("memory"), Mapping) else {}
 
     # Bảng ổ khóa đang mở và đã đủ mã: xoay bánh tất định, không tốn lời gọi LLM.
-    shortcut = _lock_shortcut(snapshot, refs, memory)
+    shortcut = _lock_shortcut(snapshot, refs, memory) or _approach_lock(
+        snapshot, refs, memory, str(ctx.get("compressed_prompt") or "")
+    )
     if shortcut is not None:
         return shortcut
 
