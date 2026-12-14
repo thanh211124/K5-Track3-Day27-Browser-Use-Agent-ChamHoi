@@ -107,16 +107,66 @@ def update_memory(
     step = int((ctx or {}).get("step_index") or 0)
     events = _read_page_events(memory, ctx)
 
-    # [Bước TODO 3.1] — Trích dữ kiện bền (`durability="durable"`, `channel="dom_text"`) từ Khay ví
-    # (tài khoản nhận cọc `TK-...`, mức cọc quy định) & Ngăn thẻ đồng (chữ số ngăn kệ).
-    # Lưu ý: nếu test khởi đầu từ giữa chừng có nạp sẵn `memory["selected_stamp"]`, hãy bảo toàn nó.
+    status_text = "\n".join(str(s) for s in statuses)
+    full_text = f"{text}\n{status_text}"
+    region_text = " ".join(f"{r.get('name', '')} {r.get('region', '')}" for r in refs if isinstance(r, Mapping))
 
-    # [Bước TODO 3.2] — Nhóm phép thử A: Khi mở cận cảnh sách thấy mã tem `LC-xx` mà Hộp khóa đồng
-    # CHƯA mở -> chỉ gọi `_put_unverified(...)`; CHỈ thăng cấp bằng `_put_verified(..., durability="durable")`
-    # khi DOM xác nhận đã mở khóa thành công (hoặc có bằng chứng cầm ấn bản đã mở khóa).
+    # [3.1] Dữ kiện bền từ Khay ví (tài khoản nhận cọc, mức cọc) & Ngăn thẻ đồng (chữ số ngăn kệ).
+    if "Khay ví" in full_text or "Khay ví" in region_text or "THẺ VÍ" in full_text:
+        m_recv = _RX_RECEIVER.search(full_text)
+        if m_recv:
+            recv = m_recv.group(1)
+            _put_verified(memory, "wallet_receiver", recv, durability="durable", channel="dom_text",
+                          step=step, exact_text=m_recv.group(0).strip())
+            memory["wallet_receiver"] = recv
+        m_amt = _RX_DEPOSIT.search(full_text)
+        if m_amt:
+            amount = re.sub(r"\D", "", m_amt.group(1))
+            if amount:
+                _put_verified(memory, "deposit_amount", amount, durability="durable", channel="dom_text",
+                              step=step, exact_text=m_amt.group(0).strip())
+                memory["deposit_amount"] = amount
+    m_digit = _RX_DRAWER_DIGIT.search(full_text)
+    if m_digit:
+        _put_verified(memory, "drawer_digit", m_digit.group(1), durability="durable", channel="dom_text",
+                      step=step, exact_text=m_digit.group(0).strip())
 
-    # [Bước TODO 3.3] — Nhóm phép thử D: Khi `events["alert_appeared"]` / `events["form_rebuilt"]` bật
-    # (hoặc có `alerts` / `aria_invalid` trên biểu mẫu), hạ trạng thái sẵn sàng của biểu mẫu sang
-    # `status="needs_reverify"` mà vẫn giữ nguyên các sự thật bền (`durable`) từ các phòng trước.
-    _ = (re, text, refs, alerts, statuses, step, events, _put_unverified, _put_verified)
+    # [3.2] Nhóm A: mã tem LC-xx chỉ là giả thuyết cho tới khi DOM xác nhận ổ khóa đã mở.
+    unlocked = bool(_RX_UNLOCKED.search(full_text)) and not _RX_LOCKED.search(full_text)
+    held = _RX_HELD.search(full_text)
+    stamps = _RX_STAMP.findall(full_text)
+    if unlocked and (held or stamps):
+        stamp = held.group(1) if held else stamps[-1]
+        _put_verified(memory, "selected_stamp", stamp, durability="durable", channel="dom_text",
+                      step=step, exact_text=(held.group(0) if held else stamp).strip())
+        memory["selected_stamp"] = stamp
+        memory["unverified_hypotheses"][:] = [
+            h for h in memory["unverified_hypotheses"]
+            if not (isinstance(h, dict) and h.get("value") == stamp)
+        ]
+    elif stamps:
+        _put_unverified(memory, "stamp_candidate", stamps[-1], step=step, exact_text=stamps[-1])
+    # Bảo toàn mã tem đã nạp sẵn khi chạy lẻ từ giữa chừng.
+    pre = memory.get("selected_stamp")
+    if pre and "selected_stamp" not in memory["verified_facts"]:
+        _put_verified(memory, "selected_stamp", str(pre), durability="durable", channel="preloaded", step=step)
+
+    # [3.3] Nhóm D: alert / form dựng lại -> mọi trường biểu mẫu (ephemeral) cần điền lại; giữ nguyên dữ kiện bền.
+    has_invalid = any(isinstance(r, Mapping) and r.get("aria_invalid") for r in refs)
+    if events["alert_appeared"] or events["form_rebuilt"] or alerts or has_invalid:
+        for entry in memory["verified_facts"].values():
+            if isinstance(entry, dict) and entry.get("durability") != "durable":
+                entry["status"] = "needs_reverify"
+        _put_verified(memory, "form_state", "dirty", durability="ephemeral", channel="page_events",
+                      step=step, status="needs_reverify")
+        memory["_form_dirty"] = True
     return memory
+
+
+_RX_RECEIVER = re.compile(r"Tài khoản nhận cọc[^\n:]*:?\s*(TK-[A-Z0-9-]+)", re.IGNORECASE)
+_RX_DEPOSIT = re.compile(r"Mức cọc quy định\s*:?\s*([\d][\d.,\s]*)", re.IGNORECASE)
+_RX_DRAWER_DIGIT = re.compile(r"Ngăn kệ số\s*:?\s*(\d)")
+_RX_STAMP = re.compile(r"\bLC-\d+\b")
+_RX_HELD = re.compile(r"Ấn bản đang cầm\s*:?\s*(LC-\d+)")
+_RX_UNLOCKED = re.compile(r"đã mở khóa|đã mở khoá|khóa đồng đã mở|khoá đồng đã mở", re.IGNORECASE)
+_RX_LOCKED = re.compile(r"ĐANG KHÓA|ĐANG KHOÁ")
