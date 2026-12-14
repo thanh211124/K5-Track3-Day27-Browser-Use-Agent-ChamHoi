@@ -86,14 +86,26 @@ def _is_bare_image_name(name: object) -> bool:
     return bool(_BARE_IMG_NAME.match(str(name or "")))
 
 
+_DOOR_RE = re.compile(r"^\s*cửa\b.*\bsang\b", re.IGNORECASE)
+
+
+def _is_door(r: object) -> bool:
+    return isinstance(r, dict) and bool(_DOOR_RE.search(str(r.get("name") or "")))
+
+
 def _detect_context(snapshot: Snapshot, refs: list, has_otp_input: bool) -> str | None:
     if has_otp_input:
         return "thu_ngan"
     if any(r.get("input_type") == "password" for r in refs):
         return "tien_sanh"
+    # Bỏ chữ của cửa dẫn sang phòng khác (vd. "Cửa gỗ sồi kính sang Buồng Khí Áp"): tên cửa nói về phòng KẾ TIẾP,
+    # để lại sẽ khiến Phòng Mục Lục bị nhận nhầm là khu khí áp (sai khối SKILL.md, nâng bậc model vô ích).
+    door_names = [str(r.get("name") or "") for r in refs if _is_door(r)]
+    text = str(snapshot.get("text") or "")[:2000]
+    for name in door_names:
+        text = text.replace(name, " ")
     haystack = " ".join(
-        [str(snapshot.get("text") or "")[:2000]]
-        + [f"{r.get('name', '')} {r.get('region', '')}" for r in refs]
+        [text] + [f"{r.get('name', '')} {r.get('region', '')}" for r in refs if not _is_door(r)]
     ).casefold()
     for ctx_id, words in _CONTEXT_KEYWORDS:
         if any(w in haystack for w in words):
