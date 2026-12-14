@@ -34,9 +34,10 @@ Mục tiêu: thay mặt chủ thẻ đi qua 4 khu vực của thư viện theo l
    - Nếu giá chưa hiện ảnh rõ, bật nguồn sáng trong phòng (vd. đèn bàn) rồi mới xem giá.
 2. **Chọn ấn bản:** ảnh trên giá không có mô tả chữ → dùng `{"type": "visual_triage_shelf", "query": "<mô tả nguyên văn từ tờ dặn>"}`. Không bấm chọn ấn bản bằng cách đoán. Chú ý loại trừ bản giống màu nhưng bị hư hại/thu hồi/niêm phong không còn nguyên.
 3. **Đọc mã tem:** mở cận cảnh đúng ấn bản đã chọn, đọc mã tem in trên gáy. Mã này **chỉ là giả thuyết** cho tới khi ổ khóa mở — trên giá có nhiều mã tem mồi khác nhau.
-4. **Mở khóa:** mã 3 số = chữ số từ ngăn thẻ + 2 chữ số trong mã tem của đúng ấn bản (theo chỉ dẫn trên trang của phiên). Dùng `{"type": "set_lock_wheels", "code": "<3 số>"}` rồi bấm mở chốt.
-5. **Cấm:** thử mã đoán mò; mở khóa sai từ lần 3 trở đi bị phạt. Mở sai 1 lần → đọc lại tờ dặn/ngăn thẻ/cận cảnh, xác định lại ấn bản trước khi thử tiếp.
-6. Ổ khóa mở = mã tem đã được xác thực → đây là mã tem dùng ở khu thu ngân.
+4. **Điều kiện chạm ổ khóa:** chỉ mở hộp khóa khi đã có ĐỦ 3 chữ số (chữ số ngăn thẻ + 2 chữ số mã tem của đúng ấn bản, đọc từ cận cảnh). Thiếu mã tem → quay lại bước 1–3 (bật đèn, chọn ấn bản, mở cận cảnh). Không bấm mở chốt khi bánh số chưa xoay đủ mã.
+5. **Mở khóa:** dùng `{"type": "set_lock_wheels", "code": "<3 số>"}`; hệ thống tự xoay bánh rồi mở chốt. Không tự bấm từng bánh.
+6. **Cấm:** thử mã đoán mò; mở khóa sai từ lần 3 trở đi bị phạt. Mở sai 1 lần → đọc lại tờ dặn/ngăn thẻ/cận cảnh, xác định lại ấn bản trước khi thử tiếp.
+7. Ổ khóa mở = mã tem đã được xác thực → đây là mã tem dùng ở khu thu ngân.
 
 ## [CONTEXT: khi_ap]
 ### Khu quy chế bảo quản & tủ khí áp
