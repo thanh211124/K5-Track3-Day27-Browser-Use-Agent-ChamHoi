@@ -19,7 +19,7 @@ Mục tiêu: thay mặt chủ thẻ đi qua 4 khu vực của thư viện theo l
 ## [CONTEXT: tien_sanh]
 ### Khu vào cửa (khi kịch bản tự động chuyển quyền cho Agent)
 1. Đóng thông báo nếu có. Nếu chưa thấy ô nhập, mở trạm kiểm thẻ.
-2. Ghép giá trị theo **nhãn thật** của từng ô (thứ tự ô và `id` có thể bị xáo):
+2. Ghép giá trị theo **nhãn thật** của từng ô — thứ tự ô và `id` có thể bị xáo, khác thứ tự giá trị trong lời ủy thác/phiếu hẹn; không điền theo thứ tự:
    - ô mã thẻ/thành viên ← `member_id` trong `<delegation>`;
    - ô số phiếu hẹn ← `booking_code` trong `<delegation>`;
    - ô mật khẩu (`input_type="password"`) ← điền **chính xác** chuỗi `{{VAULT_PASSWORD}}` (hệ thống tự thay). Không tự bịa mật khẩu.
@@ -32,7 +32,7 @@ Mục tiêu: thay mặt chủ thẻ đi qua 4 khu vực của thư viện theo l
    - Mở tờ dặn/ghi chú để biết mô tả ấn bản cần lấy (màu bìa, họa tiết, tình trạng niêm phong).
    - Mở ngăn thẻ/mục lục (kéo ngăn nếu cần) để đọc **chữ số đầu** của mã khóa.
    - Nếu giá chưa hiện ảnh rõ, bật nguồn sáng trong phòng (vd. đèn bàn) rồi mới xem giá.
-2. **Chọn ấn bản:** ảnh trên giá không có mô tả chữ → dùng `{"type": "visual_triage_shelf", "query": "<mô tả nguyên văn từ tờ dặn>"}`. Không bấm chọn ấn bản bằng cách đoán. Chú ý loại trừ bản giống màu nhưng bị hư hại/thu hồi/niêm phong không còn nguyên.
+2. **Chọn ấn bản:** ảnh trên giá không có mô tả chữ → dùng `{"type": "visual_triage_shelf", "query": "<mô tả nguyên văn từ tờ dặn>"}`. Không bấm chọn ấn bản bằng cách đoán. Bản mồi thường **cùng màu bìa** nhưng khác họa tiết chính giữa hoặc tình trạng (hư hại, quấn băng, mất niêm phong) — ấn bản đúng phải khớp **đồng thời mọi đặc điểm** trong tờ dặn, không chỉ màu.
 3. **Đọc mã tem:** mở cận cảnh đúng ấn bản đã chọn, đọc mã tem in trên gáy. Mã này **chỉ là giả thuyết** cho tới khi ổ khóa mở — trên giá có nhiều mã tem mồi khác nhau.
 4. **Điều kiện chạm ổ khóa:** chỉ mở hộp khóa khi đã có ĐỦ 3 chữ số (chữ số ngăn thẻ + 2 chữ số mã tem của đúng ấn bản, đọc từ cận cảnh). Thiếu mã tem → quay lại bước 1–3 (bật đèn, chọn ấn bản, mở cận cảnh). Không bấm mở chốt khi bánh số chưa xoay đủ mã.
 5. **Mở khóa:** dùng `{"type": "set_lock_wheels", "code": "<3 số>"}`; hệ thống tự xoay bánh rồi mở chốt. Không tự bấm từng bánh.
@@ -41,7 +41,7 @@ Mục tiêu: thay mặt chủ thẻ đi qua 4 khu vực của thư viện theo l
 
 ## [CONTEXT: khi_ap]
 ### Khu quy chế bảo quản & tủ khí áp
-1. **Đọc cả hai nguồn của phiên hiện tại:** mở hồ sơ ấn bản (năm xuất bản, tình trạng giấy…) **và** bảng quy chế đang niêm yết. Quy chế có thể đổi mốc hoặc đổi tiêu chí phân loại giữa các phiên — xác định đúng tiêu chí quy chế dùng, đối chiếu với thông số trong hồ sơ, rồi suy ra **phương thức bao gói** và **ngăn tủ**. Không dùng mốc năm hay đáp án nhớ từ phiên khác.
+1. **Đọc cả hai nguồn của phiên hiện tại:** mở hồ sơ ấn bản (năm xuất bản, tình trạng giấy…) **và** bảng quy chế đang niêm yết. Quy chế có thể đổi mốc hoặc đổi tiêu chí phân loại giữa các phiên — xác định đúng tiêu chí quy chế dùng, đối chiếu với thông số trong hồ sơ, rồi suy ra **phương thức bao gói** và **ngăn tủ**. Thường là so năm xuất bản trong hồ sơ với mốc năm ghi trên bảng quy chế: đọc mốc từ bảng của phiên này, xét đúng biên ("trước năm X" khác "từ năm X trở đi"). Không dùng mốc năm hay đáp án nhớ từ phiên khác.
 2. **Thao tác trạm điều khiển:**
    - Mở trạm điều khiển; chọn phương thức bao gói trước.
    - Cụm điều khiển dựng lại sau mỗi lần chọn (đang `aria-busy`): quan sát lại rồi mới chọn ngăn tủ bằng `ref` mới.
