@@ -144,8 +144,23 @@ def update_memory(
             h for h in memory["unverified_hypotheses"]
             if not (isinstance(h, dict) and h.get("value") == stamp)
         ]
-    elif stamps:
+    elif stamps and _RX_LOCK_ROOM.search(full_text):
+        # Chỉ ghi ứng viên khi đang ở khu Hộp khóa đồng (tránh nhặt mã LC-xx trong danh sách chọn ở Quầy Thu Ngân).
         _put_unverified(memory, "stamp_candidate", stamps[-1], step=step, exact_text=stamps[-1])
+    # Trang không hiện chữ "đã mở khóa": runtime chỉ chuyển phòng KHI ổ khóa đã mở bằng đúng vật phẩm đang cầm.
+    # Nên `room_changed` ngay sau khu Hộp khóa đồng là bằng chứng DOM khách quan để thăng cấp ứng viên mã tem.
+    if events["room_changed"] and "selected_stamp" not in memory["verified_facts"]:
+        cand = next(
+            (h for h in memory["unverified_hypotheses"]
+             if isinstance(h, dict) and h.get("key") == "stamp_candidate" and h.get("value")),
+            None,
+        )
+        if cand is not None:
+            stamp = str(cand["value"])
+            _put_verified(memory, "selected_stamp", stamp, durability="durable", channel="room_changed",
+                          step=step, exact_text=str((cand.get("evidence") or {}).get("exact_text") or stamp))
+            memory["selected_stamp"] = stamp
+            memory["unverified_hypotheses"][:] = [h for h in memory["unverified_hypotheses"] if h is not cand]
     # Bảo toàn mã tem đã nạp sẵn khi chạy lẻ từ giữa chừng.
     pre = memory.get("selected_stamp")
     if pre and "selected_stamp" not in memory["verified_facts"]:
@@ -163,10 +178,16 @@ def update_memory(
     return memory
 
 
-_RX_RECEIVER = re.compile(r"Tài khoản nhận cọc[^\n:]*:?\s*(TK-[A-Z0-9-]+)", re.IGNORECASE)
+# Mã tài khoản viết HOA (phần bắt giữ phân biệt hoa/thường); trang dính liền nút "Copy"/"Sao chép"
+# ngay sau mã (vd. "TK-THUVIEN-01Copy") nên dừng trước chữ thường / chữ của nút.
+_RX_RECEIVER = re.compile(
+    r"Tài khoản nhận cọc[^\n:]*:?\s*(?-i:(TK-[A-Z0-9-]*[A-Z0-9]))(?-i:(?![a-z]))",
+    re.IGNORECASE,
+)
 _RX_DEPOSIT = re.compile(r"Mức cọc quy định\s*:?\s*([\d][\d.,\s]*)", re.IGNORECASE)
 _RX_DRAWER_DIGIT = re.compile(r"Ngăn kệ số\s*:?\s*(\d)")
 _RX_STAMP = re.compile(r"\bLC-\d+\b")
 _RX_HELD = re.compile(r"Ấn bản đang cầm\s*:?\s*(LC-\d+)")
 _RX_UNLOCKED = re.compile(r"đã mở khóa|đã mở khoá|khóa đồng đã mở|khoá đồng đã mở", re.IGNORECASE)
+_RX_LOCK_ROOM = re.compile(r"Hộp kho[áa] đồng|Ổ kho[áa] đồng|bánh số", re.IGNORECASE)
 _RX_LOCKED = re.compile(r"ĐANG KHÓA|ĐANG KHOÁ")
