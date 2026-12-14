@@ -43,14 +43,19 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     # [4.2] Chọn khối SKILL.md theo nhãn WAI-ARIA / vùng chứa / chữ trên trang (không theo số thứ tự phòng).
     context_id = "muc_luc" if visual else _detect_context(snapshot, refs, has_otp_input)
 
-    # [4.3] Nâng bậc khi rủi ro cao hoặc thất bại lặp lại.
-    tier, effort, why = 0, "low", "bước đọc/thao tác thường"
-    if context_id in _RISKY_CONTEXTS or has_alert or has_otp_input:
-        tier, effort, why = 1, "medium", "khu rủi ro cao / có cảnh báo"
+    # [4.3] Tối ưu chi phí (đo từ ledger 3 lượt grade_local): `gemini-3.1-flash-lite` ở khu Khí Áp/Thu Ngân
+    # chiếm ~65% chi phí; `2.5-flash-lite` mức "low" vẫn sinh ~770 token suy luận/lời gọi (~90% token ra).
+    # -> Mọi khu đều bắt đầu bằng model rẻ nhất: bước điều hướng thường tắt suy luận ("none"), khu rủi ro
+    #    (quy chế, thu ngân, cảnh báo, ô OTP) giữ "low". Chỉ nâng bậc model khi THẤT BẠI thật
+    #    (an toàn vẫn do security_gate chặn, không phụ thuộc model).
+    risky = context_id in _RISKY_CONTEXTS or has_alert or has_otp_input
+    tier, effort, why = 0, ("low" if risky else "none"), ("khu rủi ro" if risky else "bước điều hướng thường")
+    if failures >= 1:
+        tier, effort, why = 0, "low", f"vừa thất bại ({failures}) → bật suy luận"
     if failures >= 2 or upgrade_requested:
-        tier, effort, why = 3, "medium", f"thất bại liên tiếp ({failures}) / model yếu xin nâng bậc"
+        tier, effort, why = 1, "medium", f"thất bại liên tiếp ({failures}) / model yếu xin nâng bậc"
     if failures >= 4:
-        effort = "high"
+        tier, effort = 3, "medium"
 
     return {
         "model": _chat_model_at_tier(tier),

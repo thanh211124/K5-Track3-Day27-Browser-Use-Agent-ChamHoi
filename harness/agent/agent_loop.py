@@ -109,6 +109,10 @@ def _normalize(action: dict[str, Any], refs: Mapping[str, Mapping[str, Any]]) ->
         act["ref"] = ref
         item = refs[ref]
         act["name"] = str(item.get("name") or act.get("name") or "")
+        # Prompt nén gom ref theo vùng nên model có thể bỏ "region": lấy đúng vùng của ref đã chọn
+        # (browser_tools cần region để phân giải nút trùng tên).
+        if not str(act.get("region") or "").strip():
+            act["region"] = str(item.get("region") or "")
         if atype in _VALUE_TYPES and act.get("value") is None:
             return act, f"{atype} cần trường 'value'"
         if atype == "select_ref":

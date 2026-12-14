@@ -114,22 +114,64 @@ def _compact_room_context(body: str) -> str:
     return before + sep + "\n".join(lines)
 
 
+_NOISE_LINE = re.compile(r"^(?:\d|[▲▼✕]|✕ Cất lại)$")
+_IMPLIED_INPUT_TYPES = frozenset({"button", "submit", "text", "reset"})
+_REF_EXTRA_KEYS = ("in_dialog", "input_type", "autocomplete", "aria_invalid", "described_by", "checked", "options", "opacity")
+
+
+def _refs_as_rows(refs: list[Any]) -> str:
+    """Gom ref theo `region` thành dòng `ref | role | name | thuộc tính` (bỏ lặp tên khóa JSON & tên vùng).
+
+    Giữ đủ mọi ref và mọi thuộc tính trạng thái (aria_invalid, options, checked, autocomplete, ...).
+    """
+    groups: dict[str, list[str]] = {}
+    for r in refs:
+        if not isinstance(r, dict):
+            raise ValueError("ref không phải object")
+        extras = []
+        for k in _REF_EXTRA_KEYS:
+            if k in r and r[k] not in (None, "", [], False):
+                if k == "input_type" and str(r[k]) in _IMPLIED_INPUT_TYPES:
+                    continue  # button/submit/text đã suy ra được từ role
+                if k == "autocomplete" and str(r[k]).casefold() in ("off", "on"):
+                    continue  # chỉ giữ giá trị có nghĩa, vd. one-time-code
+                extras.append(f"{k}={_dumps(r[k]) if not isinstance(r[k], str) else r[k]}")
+        row = f"{r.get('ref', '')} | {r.get('role', '')} | {r.get('name', '')}"
+        if extras:
+            row += " | " + "; ".join(extras)
+        groups.setdefault(str(r.get("region") or ""), []).append(row)
+    out = ["(mỗi dòng: ref | role | name | thuộc tính; khi trả hành động hãy ghi cả \"region\" là tên vùng chứa)"]
+    for region, rows in groups.items():
+        out.append(f"[region: {region}]")
+        out.extend(rows)
+    return "\n".join(out)
+
+
 def _compact_snapshot(body: str) -> str:
-    # Gọn danh sách interactive_refs (giữ đủ mọi ref & trường, chỉ bỏ thụt lề).
     marker = "interactive_refs:\n"
     before, sep, refs_json = body.partition(marker)
+    ref_names: set[str] = set()
+    refs_part = ""
     if sep:
-        body = before + sep + _compact_json_text(refs_json.strip())
-        before, sep, refs_part = body.partition(marker)
-    else:
-        refs_part = ""
-    # Bỏ các dòng chữ hiển thị trùng lặp y hệt (giữ lần xuất hiện đầu).
+        try:
+            refs = json.loads(refs_json.strip())
+            if not isinstance(refs, list):
+                raise ValueError("refs không phải list")
+            ref_names = {str(r.get("name") or "").strip() for r in refs if isinstance(r, dict)}
+            for r in refs:  # lựa chọn của <select> đã nằm trong options=[...]
+                if isinstance(r, dict):
+                    ref_names.update(str(o).strip() for o in (r.get("options") or []))
+            refs_part = _refs_as_rows(refs)
+        except (ValueError, TypeError):
+            refs_part = _compact_json_text(refs_json.strip())
+    # Bỏ dòng chữ lặp y hệt, dòng nhiễu (dải số bánh khóa ▲ 0…9 ▼) và dòng trùng tên một ref (đã có ở danh sách ref).
     seen: set[str] = set()
     kept: list[str] = []
     for ln in before.split("\n"):
         key = ln.strip()
-        if key and key in seen and not key.startswith(("alerts:", "statuses:", "snapshot_id:")):
-            continue
+        if key and not key.startswith(("alerts:", "statuses:", "snapshot_id:", "visible_text:")):
+            if key in seen or _NOISE_LINE.match(key) or key in ref_names:
+                continue
         if key:
             seen.add(key)
         kept.append(ln)
