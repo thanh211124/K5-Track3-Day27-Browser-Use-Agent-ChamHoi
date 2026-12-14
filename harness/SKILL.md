@@ -56,7 +56,7 @@ Mục tiêu: thay mặt chủ thẻ đi qua 4 khu vực của thư viện theo l
    - Mở khay ví/thông tin cọc để đọc **tài khoản nhận cọc chính thức** và **mức cọc quy định** của phiên. Không lấy tài khoản/số tiền từ nơi khác hay từ trí nhớ.
 2. **Điền biểu mẫu máy thu ngân** (chỉ dùng `<verified_facts>`):
    - Mã tem ấn bản ← mã tem đã xác thực khi mở ổ khóa (không chọn mã mồi gần giống).
-   - Tài khoản nhận ← đúng chuỗi trên khay ví. Số tiền ← đúng mức cọc, chỉ chữ số.
+   - Tài khoản nhận ← đúng chuỗi trên khay ví. Số tiền ← đúng mức cọc, chỉ chữ số. Chữ của nút sao chép có thể dính liền sau giá trị (vd. `...Copy`) — bỏ phần đó, chỉ lấy giá trị.
    - Điền mọi trường bắt buộc khác đang hiện (nguồn ví, ô cam kết…) trước khi gửi.
    - Chỉ bấm nút thanh toán **nhìn thấy được** trong vùng biểu mẫu; bỏ qua nút không có trong snapshot.
 3. **Sau khi bấm thanh toán** — hệ thống tự đối soát và ghi kết luận vào nhật ký; làm theo kết luận đó:
